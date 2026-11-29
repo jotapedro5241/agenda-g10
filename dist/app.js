@@ -3,11 +3,13 @@ const types = {
   tarefa: ["Tarefa", "#1964ad", "#eaf3fd", "#154f86"],
   evento: ["Evento", "#13826b", "#e5f6f0", "#075846"],
   linkedin: ["LinkedIn", "#1975ad", "#e6f3fb", "#125581"],
-  instagram: ["Instagram", "#a64383", "#f9eafb", "#803064"]
+  instagram: ["Instagram", "#a64383", "#f9eafb", "#803064"],
+  tiktok: ["TikTok", "#087d7f", "#e1f6f5", "#095b60"]
 };
 const socialLinks = {
   linkedin: "https://www.linkedin.com/feed/",
-  instagram: "https://business.facebook.com/latest/planner"
+  instagram: "https://business.facebook.com/latest/planner",
+  tiktok: "https://www.tiktok.com/tiktokstudio/upload"
 };
 const key = "agenda-g10-v1";
 const form = $("form");
@@ -47,6 +49,13 @@ let week = monday(today());
 let filter = "all";
 let editing = null;
 let noticeTimer;
+let insightData = [];
+let insightStatus = {};
+let insightRefreshTimer;
+const metricNumber = new Intl.NumberFormat("pt-BR");
+const metricCompact = new Intl.NumberFormat("pt-BR", {notation:"compact",maximumFractionDigits:1});
+const metricDate = new Intl.DateTimeFormat("pt-BR", {day:"2-digit",month:"short",timeZone:"UTC"});
+const metricFullDate = new Intl.DateTimeFormat("pt-BR", {day:"2-digit",month:"long",year:"numeric",timeZone:"UTC"});
 function notice(message) {
   $("notice").textContent = message;
   clearTimeout(noticeTimer);
@@ -123,6 +132,7 @@ function render() {
   const sunday = shift(week,6);
   $("range").textContent = shortDate.format(parseDate(week)) + " a " +
     shortDate.format(parseDate(sunday)) + " de " + sunday.slice(0,4);
+  $("jump").value = week;
   $("todayLabel").textContent = "Segunda a domingo";
   const completed = items.filter(item => item.status === "Concluído");
   const weekly = items.filter(item => item.status !== "Concluído" && item.date >= week && item.date <= sunday);
@@ -192,6 +202,194 @@ function render() {
     board.append(day);
   }
 }
+function svgElement(tag, attrs = {}, content) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for (const [name,value] of Object.entries(attrs)) element.setAttribute(name,String(value));
+  if (content !== undefined) element.textContent = content;
+  return element;
+}
+function renderInsights(data = insightData, status = {}) {
+  const days = Number($("insightRange").value || 30);
+  const chart = $("viewsChart");
+  chart.setAttribute("tabindex","-1");
+  chart.onpointermove = chart.onpointerdown = chart.onpointerleave = chart.onfocus = chart.onblur = chart.onkeydown = null;
+  const originalTitle = "Visualizações diárias de conteúdo no Instagram";
+  const title = $("viewsChartTitle");
+  const description = $("viewsChartDescription");
+  const sorted = [...data].filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row.date) && Number.isFinite(Number(row.views)))
+    .sort((a,b) => a.date.localeCompare(b.date));
+  const latestDate = sorted.at(-1)?.date;
+  const end = latestDate || today();
+  const requestedStart = shift(end,1-days);
+  const start = sorted[0]?.date > requestedStart ? sorted[0].date : requestedStart;
+  const chartDays = Math.max(1,Math.round((parseDate(end)-parseDate(start))/86400000)+1);
+  const byDate = new Map(sorted.map(row => [row.date,Number(row.views)]));
+  const series = Array.from({length:chartDays},(_,index) => {
+    const date = shift(start,index);
+    return {date,views:byDate.get(date) || 0};
+  });
+  const visible = sorted.filter(row => row.date >= start && row.date <= end);
+  const total = visible.reduce((sum,row) => sum + Number(row.views),0);
+  $("viewsTotal").textContent = metricNumber.format(total);
+  $("viewsLatest").textContent = latestDate ? metricNumber.format(byDate.get(latestDate)) : "—";
+  $("viewsChange").textContent = "—";
+  $("viewsChange").classList.remove("negative");
+  $("viewsChangeNote").textContent = "Sem dados para comparar";
+
+  if (latestDate) {
+    const currentStart = shift(latestDate,-6);
+    const previousStart = shift(latestDate,-13);
+    const current = series.filter(point => point.date >= currentStart && point.date <= latestDate)
+      .reduce((sum,point) => sum + point.views,0);
+    const previous = Array.from({length:7},(_,index) => byDate.get(shift(previousStart,index)) || 0)
+      .reduce((sum,value) => sum + value,0);
+    if (previous > 0) {
+      const change = ((current-previous)/previous)*100;
+      $("viewsChange").textContent = (change > 0 ? "+" : "") + new Intl.NumberFormat("pt-BR",{maximumFractionDigits:1}).format(change) + "%";
+      $("viewsChange").classList.toggle("negative",change < 0);
+      $("viewsChangeNote").textContent = "comparado aos 7 dias anteriores";
+    } else if (current > 0) {
+      $("viewsChange").textContent = "Nova base";
+      $("viewsChangeNote").textContent = "sem visualizações no período anterior";
+    }
+    $("viewsLatest").title = metricFullDate.format(parseDate(latestDate));
+  } else {
+    $("viewsLatest").title = "";
+  }
+
+  const coverage = visible.length < days ? `${visible.length} de ${days} dias do período selecionado estão disponíveis. ` : "";
+  const statusText = coverage + (status.syncing ? "Atualizando dados do Instagram…" : !status.configured
+    ? "Histórico inicial disponível · atualização automática pendente na hospedagem."
+    : status.error ? "Dados salvos · não foi possível atualizar agora. Vamos tentar novamente mais tarde."
+    : status.updatedAt ? "Atualizado em " + new Intl.DateTimeFormat("pt-BR",{dateStyle:"short",timeStyle:"short",timeZone:"America/Sao_Paulo"}).format(new Date(status.updatedAt))
+    : "Aguardando a primeira atualização do Instagram.");
+  $("viewsStatus").textContent = statusText;
+  $("exportViews").disabled = visible.length === 0;
+  $("viewsRows").replaceChildren(...[...visible].reverse().map(row => {
+    const tr = document.createElement("tr");
+    const date = document.createElement("td");
+    const views = document.createElement("td");
+    date.textContent = metricFullDate.format(parseDate(row.date));
+    views.textContent = metricNumber.format(Number(row.views));
+    tr.append(date,views);
+    return tr;
+  }));
+
+  title.textContent = originalTitle;
+  if (!visible.length) {
+    chart.replaceChildren(title,description,svgElement("text",{x:180,y:114,"text-anchor":"middle",class:"chart-empty"},"Sem dados para este período"));
+    description.textContent = "Ainda não há dados de visualizações para o período selecionado.";
+    $("viewsSelection").textContent = "";
+    return;
+  }
+  chart.setAttribute("tabindex","0");
+  const width = 360, height = 220, left = 49, right = 10, top = 18, bottom = 37;
+  const plotWidth = width-left-right, plotHeight = height-top-bottom;
+  const max = Math.max(1,...series.map(point => point.views));
+  const scale = Math.pow(10,Math.floor(Math.log10(max)));
+  const upper = Math.ceil(max/scale)*scale;
+  const points = series.map((point,index) => ({
+    ...point,
+    x:left+(chartDays > 1 ? index/(chartDays-1) : .5)*plotWidth,
+    y:top+plotHeight-(point.views/upper)*plotHeight
+  }));
+  const path = points.map((point,index) => (index ? "L" : "M") + point.x.toFixed(1) + " " + point.y.toFixed(1)).join(" ");
+  const first = points[0], last = points.at(-1);
+  const peak = points.reduce((best,point) => point.views > best.views ? point : best,points[0]);
+  description.textContent = `${metricNumber.format(total)} visualizações no período, de ${metricFullDate.format(parseDate(start))} a ${metricFullDate.format(parseDate(end))}. Pico de ${metricNumber.format(peak.views)} em ${metricFullDate.format(parseDate(peak.date))}.`;
+  const defs = svgElement("defs");
+  const gradient = svgElement("linearGradient",{id:"viewsFill",x1:"0",x2:"0",y1:"0",y2:"1"});
+  gradient.append(svgElement("stop",{offset:"0%","stop-color":"#2b87d1","stop-opacity":".3"}),svgElement("stop",{offset:"100%","stop-color":"#2b87d1","stop-opacity":".015"}));
+  defs.append(gradient);
+  const nodes = [defs,title,description];
+  for (let tick=0;tick<=4;tick++) {
+    const y = top+(plotHeight/4)*tick;
+    const value = upper-(upper/4)*tick;
+    nodes.push(svgElement("line",{x1:left,y1:y,x2:width-right,y2:y,class:"chart-grid"}));
+    nodes.push(svgElement("text",{x:left-7,y:y+3,"text-anchor":"end",class:"chart-axis"},metricCompact.format(value)));
+  }
+  nodes.push(svgElement("path",{d:`${path} L ${last.x} ${top+plotHeight} L ${first.x} ${top+plotHeight} Z`,class:"chart-area",fill:"url(#viewsFill)"}));
+  nodes.push(svgElement("path",{d:path,class:"chart-line"}));
+  const labelIndexes = [...new Set([0,Math.floor((chartDays-1)/2),chartDays-1])];
+  for (const index of labelIndexes) {
+    const point = points[index];
+    nodes.push(svgElement("text",{x:point.x,y:height-11,"text-anchor":index===0?"start":index===chartDays-1?"end":"middle",class:"chart-axis"},metricDate.format(parseDate(point.date))));
+  }
+  for (const point of points) {
+    const dot = svgElement("circle",{cx:point.x,cy:point.y,r:2.4,class:"chart-dot"});
+    dot.append(svgElement("title",{},`${metricFullDate.format(parseDate(point.date))}: ${metricNumber.format(point.views)} visualizações`));
+    nodes.push(dot);
+  }
+  const selection = svgElement("g",{class:"chart-selection","aria-hidden":"true"});
+  const crosshair = svgElement("line",{x1:0,x2:0,y1:top,y2:top+plotHeight,class:"chart-crosshair"});
+  const marker = svgElement("circle",{cx:0,cy:0,r:5,class:"chart-marker"});
+  const tooltip = svgElement("g",{class:"chart-tooltip"});
+  const tooltipBackground = svgElement("rect",{width:156,height:42,rx:8});
+  const tooltipDate = svgElement("text",{x:10,y:15,class:"chart-tooltip-date"});
+  const tooltipViews = svgElement("text",{x:10,y:32,class:"chart-tooltip-views"});
+  tooltip.append(tooltipBackground,tooltipDate,tooltipViews);
+  selection.append(crosshair,marker,tooltip);
+  nodes.push(selection);
+  chart.replaceChildren(...nodes);
+  let selectedIndex = points.length - 1;
+  const announcement = $("viewsSelection");
+  const selectPoint = (index,announce = false) => {
+    selectedIndex = Math.max(0,Math.min(points.length-1,index));
+    const point = points[selectedIndex];
+    crosshair.setAttribute("x1",point.x);
+    crosshair.setAttribute("x2",point.x);
+    marker.setAttribute("cx",point.x);
+    marker.setAttribute("cy",point.y);
+    const tooltipX = Math.max(left+2,Math.min(width-right-158,point.x-78));
+    const tooltipY = point.y-top < 52 ? Math.min(top+8,top+plotHeight-46) : point.y-50;
+    tooltip.setAttribute("transform",`translate(${tooltipX} ${tooltipY})`);
+    tooltipDate.textContent = metricDate.format(parseDate(point.date));
+    tooltipViews.textContent = `${metricNumber.format(point.views)} visualizações`;
+    selection.classList.add("is-active");
+    if (announce) announcement.textContent = `${metricFullDate.format(parseDate(point.date))}: ${metricNumber.format(point.views)} visualizações.`;
+  };
+  const pointFromPointer = event => {
+    const screen = chart.getScreenCTM();
+    if (!screen) return selectedIndex;
+    const cursor = chart.createSVGPoint();
+    cursor.x = event.clientX;
+    cursor.y = event.clientY;
+    const localX = cursor.matrixTransform(screen.inverse()).x;
+    const ratio = Math.max(0,Math.min(1,(localX-left)/plotWidth));
+    return Math.round(ratio*(points.length-1));
+  };
+  chart.onpointermove = event => selectPoint(pointFromPointer(event));
+  chart.onpointerdown = event => selectPoint(pointFromPointer(event),true);
+  chart.onpointerleave = event => {
+    if (event.pointerType === "mouse" && document.activeElement !== chart) selection.classList.remove("is-active");
+  };
+  chart.onfocus = () => selectPoint(selectedIndex,true);
+  chart.onblur = () => selection.classList.remove("is-active");
+  chart.onkeydown = event => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : event.key === "End" ? points.length-1 : selectedIndex + (event.key === "ArrowRight" ? 1 : -1);
+      selectPoint(next,true);
+    }
+  };
+  selectPoint(selectedIndex);
+}
+async function refreshInsights() {
+  try {
+    const response = await fetch("/api/instagram-insights",{cache:"no-store"});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Não foi possível atualizar as visualizações.");
+    insightData = Array.isArray(result.data) ? result.data : [];
+    insightStatus = result;
+    renderInsights(insightData,insightStatus);
+    clearTimeout(insightRefreshTimer);
+    insightRefreshTimer = setTimeout(refreshInsights,result.syncing ? 5000 : 300000);
+  } catch {
+    if (!insightData.length) $("viewsStatus").textContent = "Não foi possível carregar os dados de visualizações.";
+    clearTimeout(insightRefreshTimer);
+    insightRefreshTimer = setTimeout(refreshInsights,300000);
+  }
+}
 function syncType() {
   const type = field("type").value;
   const url = socialLinks[type];
@@ -199,7 +397,7 @@ function syncType() {
   $("noteLabel").querySelector("span").textContent = url ? "Legenda do conteúdo" : "Detalhes";
   if (url) {
     $("native").href = url;
-    $("native").textContent = type === "linkedin" ? "Abrir LinkedIn" : "Abrir Meta Business Suite";
+    $("native").textContent = type === "instagram" ? "Abrir Meta Business Suite" : type === "tiktok" ? "Abrir TikTok Studio" : "Abrir " + types[type][0];
   }
 }
 function open(date, item) {
@@ -231,7 +429,7 @@ $("new").onclick = () => {
   const inWeek = monday(date) === week;
   open(inWeek ? date : week);
 };
-$("close").onclick = () => $("editor").close();
+$("close").onclick = $("cancel").onclick = () => $("editor").close();
 $("prev").onclick = () => { week = shift(week,-7); render(); };
 $("next").onclick = () => { week = shift(week,7); render(); };
 $("today").onclick = () => { week = monday(today()); render(); };
@@ -252,6 +450,21 @@ $("duplicate").onclick = () => {
 };
 $("search").oninput = render;
 $("view").onchange = render;
+$("insightRange").onchange = () => renderInsights(insightData,insightStatus);
+$("exportViews").onclick = () => {
+  const days = Number($("insightRange").value || 30);
+  const end = insightData.at(-1)?.date || today();
+  const start = shift(end,1-days);
+  const rows = [...insightData].filter(row => row.date >= start && row.date <= end).sort((a,b) => a.date.localeCompare(b.date));
+  if (!rows.length) return;
+  const csv = ["data,visualizacoes",...rows.map(row => `${row.date},${Number(row.views)}`)].join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}));
+  const link = node("a");
+  link.href = url;
+  link.download = "visualizacoes-instagram-g10.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+};
 form.onsubmit = async (event) => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
@@ -284,6 +497,7 @@ $("copy").onclick = async () => {
   catch { field("notes").select(); notice("Legenda selecionada. Use Ctrl+C para copiar."); }
 };
 window.addEventListener("focus", refresh);
+window.addEventListener("focus", refreshInsights);
 setInterval(refresh, 30000);
 function escapeCalendar(value) {
   return String(value).replace(/\\/g,"\\\\").replace(/\r?\n/g,"\\n").replace(/[,;]/g,"\\$&");
@@ -322,7 +536,27 @@ $("export").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(url),1000);
 };
 render();
+refreshInsights();
 refresh();
+const sectionLinks = [...document.querySelectorAll(".section-nav [data-section]")];
+const setCurrentSection = (id) => {
+  for (const link of sectionLinks) {
+    if (link.dataset.section === id) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  }
+};
+for (const link of sectionLinks) link.addEventListener("click", () => setCurrentSection(link.dataset.section));
+if ("IntersectionObserver" in window) {
+  const sectionObserver = new IntersectionObserver((entries) => {
+    const visible = entries.filter(entry => entry.isIntersecting)
+      .sort((a,b) => b.intersectionRatio - a.intersectionRatio)[0];
+    if (visible) setCurrentSection(visible.target.id);
+  }, {rootMargin:"-100px 0px -55% 0px",threshold:[0,.1,.4,.7]});
+  for (const link of sectionLinks) {
+    const section = $(link.dataset.section);
+    if (section) sectionObserver.observe(section);
+  }
+}
 (async () => {
   try { ({canEdit} = await api("/session")); } catch { return; }
   $("new").hidden = !canEdit;

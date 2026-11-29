@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <header class="top"><div class="brand"><img src="logo.png" alt="G10 Corretora"><div><strong>Agenda G10</strong><small>Marketing e eventos</small></div></div><a id="signIn" href="/signin-with-chatgpt?return_to=%2F" target="_top" hidden>Entrar para editar</a><button class="primary" id="new" hidden>＋ Novo item</button></header>
 <main>
-<section class="hero" aria-labelledby="hero-title">
+<section class="hero" id="overview" aria-labelledby="hero-title">
   <div class="hero-copy">
     <h1 id="hero-title">Agenda de marketing</h1>
     <p>Planeje tarefas, eventos e conteúdos da G10 Corretora.</p>
@@ -18,10 +18,59 @@
     </div>
   </div>
 </section>
+<nav class="section-nav" aria-label="Acesso rápido">
+  <a href="#overview" data-section="overview" aria-current="location"><span aria-hidden="true">◫</span>Visão geral</a>
+  <a href="#insights" data-section="insights"><span aria-hidden="true">◉</span>Instagram</a>
+  <a href="#weekPanel" data-section="weekPanel"><span aria-hidden="true">▦</span>Agenda semanal</a>
+</nav>
 <section class="stats" id="stats" aria-label="Resumo semanal"></section>
+<section class="panel insights" id="insights" aria-labelledby="insightsTitle">
+  <div class="insights-head">
+    <div>
+      <p class="eyebrow">Desempenho</p>
+      <h2 id="insightsTitle">Visualizações de conteúdo no Instagram</h2>
+      <p class="insights-description">Acompanhe a evolução diária das visualizações de conteúdo da G10.</p>
+    </div>
+    <div class="insights-actions">
+      <label class="period-select">Período
+        <select id="insightRange" aria-label="Período do gráfico de visualizações">
+          <option value="30">Últimos 30 dias</option>
+          <option value="90">Últimos 90 dias</option>
+          <option value="365">Últimos 12 meses</option>
+        </select>
+      </label>
+      <button id="exportViews" type="button">Exportar CSV</button>
+    </div>
+  </div>
+  <div class="insights-grid">
+    <div class="insights-chart-column">
+      <p class="insights-status" id="viewsStatus" role="status" aria-live="polite">Carregando dados do Instagram…</p>
+      <figure class="chart-figure">
+        <svg id="viewsChart" class="views-chart" viewBox="0 0 360 220" role="group" tabindex="0" aria-labelledby="viewsChartTitle viewsChartDescription" aria-describedby="viewsChartHint">
+          <title id="viewsChartTitle">Visualizações diárias de conteúdo no Instagram</title>
+          <desc id="viewsChartDescription">Gráfico de linha das visualizações de conteúdo nos últimos 30 dias.</desc>
+        </svg>
+        <figcaption>Fonte: Instagram via Windsor.ai · dados diários</figcaption>
+      </figure>
+      <p class="chart-hint" id="viewsChartHint">Passe o cursor, toque ou use as setas para explorar cada dia.</p>
+      <p class="sr-only" id="viewsSelection" role="status" aria-live="polite" aria-atomic="true"></p>
+    </div>
+    <aside class="insight-side" aria-label="Resumo de visualizações">
+      <div class="insight-kpis">
+        <div class="insight-kpi"><span>Visualizações no período</span><strong id="viewsTotal">—</strong></div>
+        <div class="insight-kpi"><span>Visualizações no último dia</span><strong id="viewsLatest">—</strong></div>
+        <div class="insight-kpi"><span>Variação na semana</span><strong id="viewsChange">—</strong><small id="viewsChangeNote"></small></div>
+      </div>
+      <details class="views-table-details">
+        <summary>Ver valores por dia</summary>
+        <div class="table-scroll"><table><thead><tr><th scope="col">Data</th><th scope="col">Visualizações</th></tr></thead><tbody id="viewsRows"></tbody></table></div>
+      </details>
+    </aside>
+  </div>
+</section>
 <section id="completedPanel" class="panel archive" aria-labelledby="completedTitle" hidden><h2 id="completedTitle">Concluídas</h2><div id="completedItems"></div></section>
-<section class="panel" aria-labelledby="range">
-<div class="toolbar"><div><h2 id="range"></h2><small id="todayLabel"></small></div><div class="actions"><button id="prev" aria-label="Semana anterior">‹</button><button id="today">Hoje</button><input type="date" id="jump" aria-label="Ir para uma data"><button id="next" aria-label="Próxima semana">›</button><select id="view" aria-label="Visualização"><option value="calendar">Calendário</option><option value="list">Lista semanal</option></select></div></div>
+<section class="panel" id="weekPanel" aria-labelledby="range">
+<div class="toolbar"><div><h2 id="range" aria-live="polite" aria-atomic="true"></h2><small id="todayLabel"></small></div><div class="actions"><button id="prev" aria-label="Semana anterior">‹</button><button id="today">Hoje</button><input type="date" id="jump" aria-label="Ir para uma data na semana"><button id="next" aria-label="Próxima semana">›</button><select id="view" aria-label="Visualização"><option value="calendar">Calendário</option><option value="list">Lista semanal</option></select></div></div>
 <div class="filters"><div class="tabs" id="tabs" aria-label="Filtrar por tipo"></div><div class="filter-fields"><select id="statusFilter" aria-label="Filtrar por status"><option value="">Todos os status</option></select><input id="search" type="search" placeholder="Buscar na semana" aria-label="Buscar na semana"></div></div>
 <div id="board" class="board"></div>
 </section>
@@ -35,10 +84,8 @@
 <label id="noteLabel"><span>Detalhes</span><textarea name="notes" rows="4" maxlength="5000"></textarea></label>
 <label>Link do material<input name="link" type="url" placeholder="https://"></label>
 <div id="social" hidden><p>Use o agendador da rede para programar a publicação.</p><a id="native" target="_blank" rel="noopener noreferrer"></a><button type="button" id="copy">Copiar legenda</button></div>
-<div class="dialog-foot"><button type="button" id="remove" class="danger">Excluir</button><button type="button" id="duplicate">Duplicar</button><button type="button" id="complete">Concluir</button><button type="submit" class="primary">Salvar item</button></div>
+<div class="dialog-foot"><button type="button" id="remove" class="danger">Excluir</button><button type="button" id="duplicate">Duplicar</button><button type="button" id="complete">Concluir</button><button type="button" id="cancel">Cancelar</button><button type="submit" class="primary">Salvar item</button></div>
 </form></dialog>
 <div id="notice" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </html>
-
-
