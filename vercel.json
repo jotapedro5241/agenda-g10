@@ -3,6 +3,12 @@
   "framework": null,
   "buildCommand": "node build-vercel.mjs",
   "outputDirectory": "public",
+  "crons": [
+    {
+      "path": "/api/cron/instagram-insights",
+      "schedule": "0 5 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/items/session",
@@ -11,6 +17,10 @@
     {
       "source": "/api/items",
       "destination": "https://agenda-g10-corretora.artisticpretzel16.chatgpt.site/api/items"
+    },
+    {
+      "source": "/api/instagram-insights",
+      "destination": "https://agenda-g10-corretora.artisticpretzel16.chatgpt.site/api/instagram-insights"
     }
   ]
 }
