@@ -569,12 +569,13 @@ if ("IntersectionObserver" in window) {
 (async () => {
   try { ({canEdit} = await api("/session")); } catch { return; }
   $("new").hidden = !canEdit;
-  $("signIn").hidden = canEdit;
+  const signIn = $("signIn");
+  if (signIn) signIn.hidden = canEdit;
   render();
   const taskDate = new URLSearchParams(location.search).get("nova-tarefa");
   if (!canEdit) {
-    if (taskDate && location.hostname.endsWith(".chatgpt.site")) {
-      $("signIn").href = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?nova-tarefa=" + encodeURIComponent(taskDate));
+    if (signIn && taskDate && location.hostname.endsWith(".chatgpt.site")) {
+      signIn.href = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?nova-tarefa=" + encodeURIComponent(taskDate));
     }
     return;
   }

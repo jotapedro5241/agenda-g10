@@ -1,4 +1,5 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 
 const output = new URL("./public/", import.meta.url);
 mkdirSync(new URL("api/items/", output), {recursive:true});
@@ -8,9 +9,11 @@ for (const asset of ["app.js", "style.css", "logo.png"]) {
 }
 
 const html = readFileSync(new URL("./dist/index.html",import.meta.url), "utf8");
-writeFileSync(new URL("index.html",output),html.replace(
-  'href="/signin-with-chatgpt?return_to=%2F" target="_top"',
-  'href="https://agenda-g10-corretora.artisticpretzel16.chatgpt.site/" target="_top"'
-).replace(">Entrar para editar</a>",">Editar</a>"));
+const publicHtml = html.replace(/<a id="signIn"[^>]*>[^<]*<\/a>/, "")
+  .replace(/(href|src)="(style\.css|app\.js)"/g, (_, attr, asset) => {
+    const hash = createHash("sha256").update(readFileSync(new URL(asset, output))).digest("hex").slice(0, 12);
+    return `${attr}="${asset}?v=${hash}"`;
+  });
+writeFileSync(new URL("index.html", output), publicHtml);
 
 writeFileSync(new URL("api/items/session.json",output),JSON.stringify({canEdit:false}));
