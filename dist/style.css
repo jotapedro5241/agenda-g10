@@ -285,3 +285,4 @@ footer{grid-column:1/-1;padding:6px 4px 0;color:#66726c}
   .stats .stat span{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2;text-align:left}
   .stats .archive-toggle::after{flex-shrink:0;margin-left:auto}
 }
+.task-code[hidden]{display:none}

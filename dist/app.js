@@ -68,6 +68,16 @@ function readLocal() {
 let items = [];
 let busy = false;
 let canEdit = false;
+const publicAgenda = location.origin === "https://agenda-g10.vercel.app";
+let taskAccessCode = "";
+const taskCodeLabel = node("label", "task-code", "Código de cadastro");
+const taskCode = node("input");
+taskCode.type = "password";
+taskCode.autocomplete = "off";
+taskCode.maxLength = 36;
+taskCodeLabel.append(taskCode);
+taskCodeLabel.hidden = true;
+form.querySelector(".dialog-foot").before(taskCodeLabel);
 async function api(path, method = "GET", data) {
   const response = await fetch("/api/items" + path, {
     method, cache:"no-store",
@@ -196,10 +206,10 @@ function render() {
     }
     if (!entries.length) container.append(node("div","empty",query || status || filter !== "all" ? "Sem resultados" : "Sem itens"));
     const taskPath = "/?nova-tarefa=" + encodeURIComponent(date);
-    const add = canEdit
+    const add = canEdit || publicAgenda
       ? button("+ Cadastrar tarefa", "add", () => open(date,null,"tarefa"))
       : node("a","add","+ Cadastrar tarefa");
-    if (!canEdit) {
+    if (!canEdit && !publicAgenda) {
       add.href = location.hostname.endsWith(".chatgpt.site")
         ? "/signin-with-chatgpt?return_to=" + encodeURIComponent(taskPath)
         : "https://agenda-g10-corretora.artisticpretzel16.chatgpt.site" + taskPath;
@@ -413,6 +423,8 @@ function open(date, item, type) {
   editing = item?.id || null;
   field("status").querySelector('option[value="Concluído"]')?.remove();
   form.reset();
+  taskCodeLabel.hidden = !publicAgenda || Boolean(taskAccessCode);
+  taskCode.required = !taskCodeLabel.hidden;
 
   field("date").value = date;
   field("type").value = item?.type || type || (filter === "all" ? "tarefa" : filter);
@@ -483,7 +495,35 @@ form.onsubmit = async (event) => {
   const id = editing || (globalThis.crypto?.randomUUID?.() ?? Date.now() + "-" + Math.random());
   const current = items;
   const previous = current.find(item => item.id === id);
-  if (!await change("/" + id,"PUT",{ ...previous, id, ...data })) return;
+  const record = { ...previous, id, ...data };
+  if (publicAgenda && !editing) {
+    if (busy) return;
+    busy = true;
+    try {
+      const code = taskAccessCode || taskCode.value.trim();
+      const response = await fetch("https://agenda-g10-corretora.artisticpretzel16.chatgpt.site/api/cadastrar-tarefa", {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({code,record})
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status === 403) {
+          taskAccessCode = "";
+          taskCodeLabel.hidden = false;
+          taskCode.required = true;
+          taskCode.focus();
+        }
+        throw new Error(result.error || "Não foi possível cadastrar.");
+      }
+      taskAccessCode = code;
+      taskCode.value = "";
+      items = [...items.filter(item => item.id !== result.id),result];
+    } catch (error) {
+      notice(error.message);
+      return;
+    } finally {
+      busy = false;
+    }
+  } else if (!await change("/" + id,"PUT",record)) return;
   week = monday(data.date);
   if (filter !== "all") filter = data.type;
   $("search").value = "";
