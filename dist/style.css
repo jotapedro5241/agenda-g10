@@ -266,3 +266,15 @@ footer{grid-column:1/-1;padding:6px 4px 0;color:#66726c}
 @media(max-width:440px){.top{padding:7px 11px}.brand{gap:7px}.brand strong{font-size:.98rem}.brand small{font-size:.77rem}.top .primary{padding:.58rem .7rem}.hero{padding:21px 18px}.hero-art{display:grid}.section-nav a span{display:none}.section-nav a{padding-inline:12px}}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}}
 .top #signIn{color:#165b96;font-size:.85rem;font-weight:600;text-decoration:none;padding:.55rem .7rem;border:1px solid var(--border);border-radius:10px;white-space:nowrap}.top #signIn:hover{text-decoration:underline}.day .add{text-align:center;text-decoration:none;padding:.55rem .3rem;line-height:1.25}.day .add:hover{background:#edf4f8}
+@media(max-width:600px){
+  .board:not(.list){grid-template-columns:minmax(0,1fr)}
+  .board .day{min-height:0;border-right:0}
+  .board .day .add{align-self:stretch;min-height:44px;display:grid;place-items:center;margin:0 12px 12px}
+  #weekPanel .toolbar,#weekPanel .filters{padding:12px}
+  #weekPanel .actions,#weekPanel .filter-fields{width:100%;min-width:0}
+  #weekPanel .actions input{min-width:0;max-width:100%}
+  #weekPanel .filter-fields>*{min-width:0}
+  #editor{width:calc(100% - 24px);max-height:calc(100dvh - 24px);padding:16px;overflow:auto}
+  #editor :is(input,select,textarea){font-size:16px;min-width:0}
+  #editor .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
