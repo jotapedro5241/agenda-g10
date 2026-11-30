@@ -195,10 +195,19 @@ function render() {
       container.append(entry);
     }
     if (!entries.length) container.append(node("div","empty",query || status || filter !== "all" ? "Sem resultados" : "Sem itens"));
-    const add = button("+ Adicionar", "add", () => open(date));
-    add.setAttribute("aria-label","Adicionar item na " + name);
+    const taskPath = "/?nova-tarefa=" + encodeURIComponent(date);
+    const add = canEdit
+      ? button("+ Cadastrar tarefa", "add", () => open(date,null,"tarefa"))
+      : node("a","add","+ Cadastrar tarefa");
+    if (!canEdit) {
+      add.href = location.hostname.endsWith(".chatgpt.site")
+        ? "/signin-with-chatgpt?return_to=" + encodeURIComponent(taskPath)
+        : "https://agenda-g10-corretora.artisticpretzel16.chatgpt.site" + taskPath;
+      add.target = "_top";
+    }
+    add.setAttribute("aria-label","Cadastrar tarefa na " + name + ", " + date);
     day.append(head,container);
-    if (canEdit) day.append(add);
+    day.append(add);
     board.append(day);
   }
 }
@@ -400,13 +409,13 @@ function syncType() {
     $("native").textContent = type === "instagram" ? "Abrir Meta Business Suite" : type === "tiktok" ? "Abrir TikTok Studio" : "Abrir " + types[type][0];
   }
 }
-function open(date, item) {
+function open(date, item, type) {
   editing = item?.id || null;
   field("status").querySelector('option[value="Concluído"]')?.remove();
   form.reset();
 
   field("date").value = date;
-  field("type").value = item?.type || (filter === "all" ? "tarefa" : filter);
+  field("type").value = item?.type || type || (filter === "all" ? "tarefa" : filter);
   if (item) for (const name of ["title","status","time","owner","notes","link"]) field(name).value = item[name] || "";
   $("formTitle").textContent = item ? "Editar item" : "Novo item";
   $("remove").hidden = !item;
@@ -562,7 +571,21 @@ if ("IntersectionObserver" in window) {
   $("new").hidden = !canEdit;
   $("signIn").hidden = canEdit;
   render();
-  if (!canEdit) return;
+  const taskDate = new URLSearchParams(location.search).get("nova-tarefa");
+  if (!canEdit) {
+    if (taskDate && location.hostname.endsWith(".chatgpt.site")) {
+      $("signIn").href = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?nova-tarefa=" + encodeURIComponent(taskDate));
+    }
+    return;
+  }
+  if (taskDate && /^\d{4}-\d{2}-\d{2}$/.test(taskDate)) {
+    const day = new Date(taskDate + "T12:00:00Z");
+    if (Number.isFinite(+day) && day.toISOString().slice(0,10) === taskDate) {
+      week = monday(taskDate);
+      render();
+      open(taskDate,null,"tarefa");
+    }
+  }
   const local = readLocal();
   if (!Array.isArray(local) || !local.length) return;
   try {
