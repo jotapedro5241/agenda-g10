@@ -428,7 +428,7 @@ function open(date, item, type) {
 
   field("date").value = date;
   field("type").value = item?.type || type || (filter === "all" ? "tarefa" : filter);
-  if (item) for (const name of ["title","status","time","owner","notes","link"]) field(name).value = item[name] || "";
+  if (item) for (const name of ["title","status","time","notes"]) field(name).value = item[name] || "";
   $("formTitle").textContent = item ? "Editar item" : "Novo item";
   $("remove").hidden = !item;
   $("duplicate").hidden = !item;
@@ -491,7 +491,6 @@ form.onsubmit = async (event) => {
   const data = Object.fromEntries(new FormData(form));
   data.title = data.title.trim();
   if (!data.title) { notice("Informe um título."); field("title").focus(); return; }
-  if (data.link && !/^https?:\/\//i.test(data.link)) { notice("Use um link HTTP ou HTTPS."); return; }
   const id = editing || (globalThis.crypto?.randomUUID?.() ?? Date.now() + "-" + Math.random());
   const current = items;
   const previous = current.find(item => item.id === id);
