@@ -80,11 +80,6 @@
   <div id="completedItems"></div>
 </dialog>
 <dialog id="editor" aria-labelledby="formTitle"><form id="form"><div class="dialog-head"><div><small>Agenda semanal</small><h2 id="formTitle">Nova tarefa</h2></div><button type="button" id="close" aria-label="Fechar">×</button></div>
-<div id="editAccess" hidden>
-  <p id="editAccessMessage">A edição exige acesso à agenda.</p>
-  <div id="codeAccess" hidden><label>Código de edição<input id="editorCode" type="password" maxlength="128" autocomplete="current-password"></label><button type="button" id="unlockEditor">Liberar edição</button></div>
-  <p id="editorError" role="status" hidden></p>
-</div>
 <fieldset id="editorFields">
 <label>Título<input name="title" required maxlength="120"></label>
 <div class="fields"><label>Tipo<select name="type"></select></label><label>Status<select name="status"><option>A fazer</option><option>Em produção</option><option>Em aprovação</option><option>Programado</option></select></label></div>
