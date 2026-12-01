@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 const output = new URL("./public/", import.meta.url);
-mkdirSync(new URL("api/items/", output), {recursive:true});
+mkdirSync(output, {recursive:true});
 
 for (const asset of ["app.js", "style.css", "logo.png"]) {
   copyFileSync(new URL("./dist/" + asset, import.meta.url), new URL(asset, output));
@@ -15,5 +15,3 @@ const publicHtml = html.replace(/<a id="signIn"[^>]*>[^<]*<\/a>/, "")
     return `${attr}="${asset}?v=${hash}"`;
   });
 writeFileSync(new URL("index.html", output), publicHtml);
-
-writeFileSync(new URL("api/items/session.json",output),JSON.stringify({canEdit:false}));
