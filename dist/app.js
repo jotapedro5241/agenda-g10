@@ -206,13 +206,31 @@ function render() {
     head.append(node("h3","",name), node("span","",Number(date.slice(-2))));
     const container = node("div","items");
     day.dataset.date = date;
+    day.ondragover = (event) => {
+      if (!dragged || !event.dataTransfer) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      day.classList.add("drop-target");
+    };
+    day.ondragleave = (event) => {
+      if (!day.contains(event.relatedTarget)) day.classList.remove("drop-target");
+    };
+    day.ondrop = (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      const active = dragged;
+      dragged = null;
+      day.classList.remove("drop-target");
+      if (active.date !== date) void moveItem(active.item,active.date,date);
+    };
     const entries = visible.filter(item => item.date <= date && taskEnd(item) >= date)
       .sort((a,b) => (a.time || "00:00").localeCompare(b.time || "00:00"));
     for (const item of entries) {
       const [label,accent,tint,ink] = types[item.type];
       const card = button("", "card", () => open(item.date,item));
       card.classList.toggle("card-dark",item.type === "tiktok");
-      enablePointerMove(card,card,item,date);
+      card.draggable = true;
+      enableNativeDrag(card,item,date);
       for (const [k,v] of Object.entries({accent,tint,ink})) card.style.setProperty("--"+k,v);
       card.append(node("small","kind",[date === item.date ? item.time : "",label].filter(Boolean).join(" · ")),
         node("strong","",item.title),node("small","card-status",item.status));
@@ -238,6 +256,22 @@ function render() {
     day.append(add);
     board.append(day);
   }
+}
+function enableNativeDrag(card,item,source) {
+  card.ondragstart = (event) => {
+    if (busy || dragged) { event.preventDefault(); return; }
+    dragged = {item,date:source};
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain",item.id);
+    }
+    card.classList.add("dragging");
+  };
+  card.ondragend = () => {
+    card.classList.remove("dragging");
+    document.querySelectorAll("#board .drop-target").forEach(day => day.classList.remove("drop-target"));
+    dragged = null;
+  };
 }
 function enablePointerMove(handle,card,item,source,touchHandle = false) {
   let pointer;
