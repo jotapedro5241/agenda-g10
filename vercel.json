@@ -11,12 +11,12 @@
   ],
   "rewrites": [
     {
-      "source": "/api/items/session",
-      "destination": "/api/items/session.json"
+      "source": "/api/items",
+      "destination": "/api/agenda-items"
     },
     {
-      "source": "/api/items",
-      "destination": "https://agenda-g10-corretora.artisticpretzel16.chatgpt.site/api/items"
+      "source": "/api/items/:item",
+      "destination": "/api/agenda-items?item=:item"
     },
     {
       "source": "/api/instagram-insights",
