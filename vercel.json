@@ -12,11 +12,11 @@
   "rewrites": [
     {
       "source": "/api/items",
-      "destination": "/api/agenda-items"
+      "destination": "/api/agenda-items.js/agenda-items"
     },
     {
       "source": "/api/items/:item",
-      "destination": "/api/agenda-items?item=:item"
+      "destination": "/api/agenda-items.js/agenda-items?item=:item"
     },
     {
       "source": "/api/instagram-insights",
