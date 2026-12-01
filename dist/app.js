@@ -1,10 +1,10 @@
 const $ = (id) => document.getElementById(id);
 const types = {
   tarefa: ["Tarefa", "#1964ad", "#eaf3fd", "#154f86"],
-  evento: ["Evento", "#13826b", "#e5f6f0", "#075846"],
-  linkedin: ["LinkedIn", "#1975ad", "#e6f3fb", "#125581"],
-  instagram: ["Instagram", "#a64383", "#f9eafb", "#803064"],
-  tiktok: ["TikTok", "#087d7f", "#e1f6f5", "#095b60"]
+  evento: ["Evento", "#7839a6", "#f2e6fc", "#552078"],
+  linkedin: ["LinkedIn", "#217443", "#e4f5e9", "#16552e"],
+  instagram: ["Instagram", "#bb3674", "#fce8f2", "#8a2051"],
+  tiktok: ["TikTok", "#111111", "#222222", "#ffffff"]
 };
 const socialLinks = {
   linkedin: "https://www.linkedin.com/feed/",
@@ -67,6 +67,12 @@ function readLocal() {
 }
 let items = [];
 let busy = false;
+let dragged = null;
+let revision = 0;
+let codeEnabled = false;
+let requestedItem;
+let unlocking = false;
+const taskEnd = (item) => item.endDate || item.date;
 let canEdit = false;
 const publicAgenda = location.origin === "https://agenda-g10.vercel.app";
 async function api(path, method = "GET", data) {
@@ -78,16 +84,55 @@ async function api(path, method = "GET", data) {
   if (!response.ok) throw new Error(result.error || "Não foi possível acessar a agenda.");
   return result;
 }
+async function updateSession() {
+  ({canEdit,codeEnabled} = await api("/session"));
+}
+$("unlockEditor").onclick = async () => {
+  const input = $("editorCode");
+  const code = input.value.trim();
+  if (!code || unlocking) return;
+  const errorLabel = $("editorError");
+  const target = requestedItem;
+  const submit = $("unlockEditor");
+  unlocking = true;
+  submit.disabled = true;
+  errorLabel.hidden = true;
+  try {
+    await api("/session","POST",{code});
+    await updateSession();
+    if (!canEdit) throw new Error("Não foi possível iniciar a sessão de edição.");
+    await refresh();
+    if ($("editor").open && target === requestedItem) {
+      const item = items.find(record => record.id === target.id);
+      if (target.id && !item) { $("editor").close(); notice("Tarefa não encontrada."); }
+      else open(target.date,item,target.type);
+    }
+  } catch (error) {
+    errorLabel.textContent = error.message;
+    errorLabel.hidden = false;
+  } finally {
+    input.value = "";
+    unlocking = false;
+    submit.disabled = false;
+  }
+};
+$("editorCode").onkeydown = (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  $("unlockEditor").click();
+};
 async function refresh() {
-  if (busy) return;
+  if (busy || dragged) return;
+  const before = revision;
   try {
     const result = await api("");
-    if (!busy) { items = result; render(); }
+    if (!busy && !dragged && before === revision) { items = result; render(); }
   } catch { notice("Não foi possível atualizar a agenda."); }
 }
 async function change(path, method, data) {
   if (busy) return false;
   busy = true;
+  revision++;
   try {
     const result = await api(path,method,data);
     if (method === "PUT") items = [...items.filter(item => item.id !== result.id),result];
@@ -95,6 +140,28 @@ async function change(path, method, data) {
     return true;
   } catch (error) { notice(error.message); return false; }
   finally { busy = false; }
+}
+
+const completedDate = new Intl.DateTimeFormat("pt-BR", {dateStyle:"medium",timeZone:"America/Sao_Paulo"});
+
+function openCompleted() {
+  let panel = $("completedPanel");
+  if (!(panel instanceof HTMLDialogElement)) {
+    const dialog = node("dialog");
+    dialog.id = panel.id;
+    dialog.setAttribute("aria-labelledby","completedTitle");
+    const title = node("h2","","Tarefas concluídas");
+    title.id = "completedTitle";
+    const close = button("×","",() => dialog.close());
+    close.setAttribute("aria-label","Fechar histórico");
+    close.autofocus = true;
+    const header = node("div","dialog-head");
+    header.append(title,close);
+    dialog.append(header,$("completedItems"));
+    panel.replaceWith(dialog);
+    panel = dialog;
+  }
+  panel.showModal();
 }
 
 function renderCompleted(completed) {
@@ -107,12 +174,18 @@ function renderCompleted(completed) {
   for (const item of [...completed].sort((a,b) => (b.completedAt || b.date).localeCompare(a.completedAt || a.date))) {
     const row = node("div","archive-row");
     const details = node("div","archive-details");
-    details.append(node("strong","",item.title),node("small","",
-      [types[item.type][0],shortDate.format(parseDate(item.date)) + " " + item.date.slice(0,4),item.owner].filter(Boolean).join(" · ")));
+    const finished = Date.parse(item.completedAt);
+    const when = Number.isFinite(finished)
+      ? node("time","archive-date","Concluída em " + completedDate.format(finished))
+      : node("time","archive-date","Data prevista: " + completedDate.format(parseDate(item.date)));
+    when.dateTime = Number.isFinite(finished) ? item.completedAt : item.date;
+    details.append(node("strong","",item.title),when,node("small","",
+      [types[item.type][0],item.owner].filter(Boolean).join(" · ")));
     const edit = button("Ver item", "", () => open(item.date,item));
     const restore = button("Reabrir", "", () => setCompleted(item.id,false));
     row.append(details);
-    if (canEdit) row.append(edit,restore);
+    row.append(edit);
+    if (canEdit) row.append(restore);
     archive.append(row);
   }
 }
@@ -136,7 +209,7 @@ function render() {
   $("jump").value = week;
   $("todayLabel").textContent = "Segunda a domingo";
   const completed = items.filter(item => item.status === "Concluído");
-  const weekly = items.filter(item => item.status !== "Concluído" && item.date >= week && item.date <= sunday);
+  const weekly = items.filter(item => item.status !== "Concluído" && taskEnd(item) >= week && item.date <= sunday);
   renderCompleted(completed);
   const counts = [
     ["Itens na semana", weekly.length],
@@ -146,14 +219,10 @@ function render() {
   ];
   $("stats").replaceChildren(...counts.map(([label, count]) => {
     const isArchive = label === "Concluídas";
-    const box = isArchive ? button("", "stat archive-toggle", () => {
-      const panel = $("completedPanel");
-      panel.hidden = !panel.hidden;
-      box.setAttribute("aria-expanded", String(!panel.hidden));
-    }) : node("div","stat");
+    const box = isArchive ? button("", "stat archive-toggle", openCompleted) : node("div","stat");
     if (isArchive) {
       box.setAttribute("aria-controls","completedPanel");
-      box.setAttribute("aria-expanded", String(!$("completedPanel").hidden));
+      box.setAttribute("aria-haspopup","dialog");
     }
     box.append(node("b","",count),node("span","",label));
     return box;
@@ -177,41 +246,127 @@ function render() {
     const head = node("div","day-head");
     head.append(node("h3","",name), node("span","",Number(date.slice(-2))));
     const container = node("div","items");
-    const entries = visible.filter(item => item.date === date)
+    if (canEdit) {
+      day.dataset.date = date;
+    }
+    const entries = visible.filter(item => item.date <= date && taskEnd(item) >= date)
       .sort((a,b) => (a.time || "00:00").localeCompare(b.time || "00:00"));
     for (const item of entries) {
       const [label,accent,tint,ink] = types[item.type];
-      const card = canEdit ? button("", "card", () => open(item.date,item)) : node("div","card");
+      const card = button("", "card", () => open(item.date,item));
+      card.classList.toggle("card-dark",item.type === "tiktok");
+      if (canEdit) enablePointerMove(card,card,item,date);
       for (const [k,v] of Object.entries({accent,tint,ink})) card.style.setProperty("--"+k,v);
-      card.append(node("small","kind",[item.time,label].filter(Boolean).join(" · ")),
+      card.append(node("small","kind",[date === item.date ? item.time : "",label].filter(Boolean).join(" · ")),
         node("strong","",item.title),node("small","card-status",item.status));
 
+      if (taskEnd(item) !== item.date) card.append(node("small","card-period",
+        shortDate.format(parseDate(item.date)) + " – " + shortDate.format(parseDate(taskEnd(item)))));
       if (item.owner) card.append(node("small","card-owner",item.owner));
       const entry = node("div","entry");
       const complete = button("✓", "complete-quick", () => setCompleted(item.id,true));
       complete.setAttribute("aria-label","Concluir " + item.title);
       complete.title = "Marcar como concluída";
       entry.append(card);
-      if (canEdit) entry.append(complete);
+      if (canEdit) {
+        const handle = node("span","touch-move","⠿");
+        handle.setAttribute("aria-hidden","true");
+        enablePointerMove(handle,card,item,date,true);
+        entry.append(handle,complete);
+      }
       container.append(entry);
     }
     if (!entries.length) container.append(node("div","empty",query || status || filter !== "all" ? "Sem resultados" : "Sem itens"));
-    const taskPath = "/?nova-tarefa=" + encodeURIComponent(date);
-    const add = canEdit || publicAgenda
-      ? button("+ Cadastrar tarefa", "add", () => open(date,null,"tarefa"))
-      : node("a","add","+ Cadastrar tarefa");
-    if (!canEdit && !publicAgenda) {
-      add.href = location.hostname.endsWith(".chatgpt.site")
-        ? "/signin-with-chatgpt?return_to=" + encodeURIComponent(taskPath)
-        : "https://agenda-g10-corretora.artisticpretzel16.chatgpt.site" + taskPath;
-      add.target = "_top";
-    }
+    const add = button("+ Cadastrar tarefa", "add", () => open(date,null,"tarefa"));
     add.setAttribute("aria-label","Cadastrar tarefa na " + name + ", " + date);
     day.append(head,container);
     day.append(add);
     board.append(day);
   }
 }
+function enablePointerMove(handle,card,item,source,touchHandle = false) {
+  let pointer;
+  let startX, startY, target, preview, previewWidth, cursorX, cursorY, scrollFrame;
+  let suppressClick = false;
+  if (!touchHandle) card.addEventListener("click", (event) => {
+    if (!suppressClick || event.detail === 0) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  },true);
+  handle.onpointerdown = (event) => {
+    suppressClick = false;
+    if (!event.isPrimary || event.button !== 0 || busy || dragged) return;
+    if ((event.pointerType !== "mouse") !== touchHandle) return;
+    pointer = event.pointerId;
+    startX = event.clientX;
+    startY = event.clientY;
+    handle.setPointerCapture(pointer);
+  };
+  handle.onpointermove = (event) => {
+    if (event.pointerId !== pointer) return;
+    cursorX = event.clientX;
+    cursorY = event.clientY;
+    if (!preview) {
+      if (Math.hypot(event.clientX - startX,event.clientY - startY) < 6) return;
+      dragged = {item,date:source};
+      preview = card.cloneNode(true);
+      preview.classList.add("move-preview");
+      preview.setAttribute("aria-hidden","true");
+      preview.tabIndex = -1;
+      previewWidth = card.getBoundingClientRect().width;
+      preview.style.width = previewWidth + "px";
+      document.body.append(preview);
+      card.classList.add("dragging");
+      scrollFrame = requestAnimationFrame(scrollNearEdge);
+    }
+    preview.style.left = Math.min(event.clientX + 10,window.innerWidth - previewWidth - 6) + "px";
+    preview.style.top = event.clientY + 10 + "px";
+    updateTarget();
+  };
+  function updateTarget() {
+    const day = document.elementFromPoint(cursorX,cursorY)?.closest("#board .day[data-date]");
+    if (target === day) return;
+    target?.classList.remove("drop-target");
+    target = day;
+    if (target?.dataset.date !== source) target?.classList.add("drop-target");
+  }
+  function scrollNearEdge() {
+    const margin = 54;
+    const distance = cursorY < margin ? cursorY - margin : Math.max(0,cursorY - window.innerHeight + margin);
+    if (distance) {
+      window.scrollBy(0,Math.sign(distance) * Math.min(18,Math.ceil(Math.abs(distance) / 3)));
+      updateTarget();
+    }
+    scrollFrame = requestAnimationFrame(scrollNearEdge);
+  }
+  function finish(event,drop) {
+    if (event.pointerId !== pointer) return;
+    pointer = undefined;
+    if (!preview) return;
+    cancelAnimationFrame(scrollFrame);
+    const date = target?.dataset.date;
+    target?.classList.remove("drop-target");
+    target = null;
+    card.classList.remove("dragging");
+    preview.remove();
+    preview = null;
+    dragged = null;
+    suppressClick = true;
+    if (drop && date && date !== source) void moveItem(item,source,date);
+  }
+  handle.onpointerup = (event) => finish(event,true);
+  handle.onpointercancel = handle.onlostpointercapture = (event) => finish(event,false);
+}
+async function moveItem(item,source,date) {
+  const offset = (parseDate(date) - parseDate(source)) / 86400000;
+  const moved = {...item,date:shift(item.date,offset)};
+  if (item.endDate) moved.endDate = shift(item.endDate,offset);
+  if (await change("/" + item.id,"PUT",moved)) {
+    render();
+    notice("Item movido na agenda.");
+  }
+}
+
 function svgElement(tag, attrs = {}, content) {
   const element = document.createElementNS("http://www.w3.org/2000/svg",tag);
   for (const [name,value] of Object.entries(attrs)) element.setAttribute(name,String(value));
@@ -411,14 +566,27 @@ function syncType() {
   }
 }
 function open(date, item, type) {
+  requestedItem = {date,id:item?.id,type};
+  const locked = !canEdit && (item || !publicAgenda);
+  $("editAccess").hidden = !locked;
+  $("codeAccess").hidden = !codeEnabled;
+  $("editAccessMessage").textContent = codeEnabled
+    ? "Use seu código para salvar ou excluir tarefas."
+    : "Esta sessão tem acesso de leitura.";
+  $("editorError").hidden = true;
+  $("editorFields").disabled = Boolean(locked);
+  $("saveTask").disabled = Boolean(locked);
+  for (const id of ["remove","duplicate","complete"]) $(id).disabled = Boolean(locked);
+  $("deleteConfirm").hidden = true;
   editing = item?.id || null;
   field("status").querySelector('option[value="Concluído"]')?.remove();
   form.reset();
 
   field("date").value = date;
+  field("endDate").min = date;
   field("type").value = item?.type || type || (filter === "all" ? "tarefa" : filter);
-  if (item) for (const name of ["title","status","time","notes"]) field(name).value = item[name] || "";
-  $("formTitle").textContent = item ? "Editar item" : "Novo item";
+  if (item) for (const name of ["title","status","time","notes","endDate"]) field(name).value = item[name] || "";
+  $("formTitle").textContent = item ? "Editar tarefa" : "Nova tarefa";
   $("remove").hidden = !item;
   $("duplicate").hidden = !item;
   $("complete").hidden = !item;
@@ -428,11 +596,14 @@ function open(date, item, type) {
   $("complete").textContent = archived ? "Reabrir" : "Concluir";
   $("complete").onclick = () => setCompleted(item.id,!archived);
   syncType();
-  $("editor").showModal();
-  field("title").focus();
+  if (!$("editor").open) $("editor").showModal();
+  (locked ? $(codeEnabled ? "editorCode" : "close") : field("title")).focus();
 }
 for (const [id,[label]] of Object.entries(types)) field("type").append(new Option(label,id));
 field("type").onchange = syncType;
+field("date").onchange = () => {
+  field("endDate").min = field("date").value;
+};
 
 $("new").onclick = () => {
   const date = today();
@@ -477,6 +648,7 @@ $("exportViews").onclick = () => {
 };
 form.onsubmit = async (event) => {
   event.preventDefault();
+  if (!canEdit && (editing || !publicAgenda)) return;
   const data = Object.fromEntries(new FormData(form));
   data.title = data.title.trim();
   if (!data.title) { notice("Informe um título."); field("title").focus(); return; }
@@ -487,6 +659,7 @@ form.onsubmit = async (event) => {
   if (publicAgenda && !editing) {
     if (busy) return;
     busy = true;
+    revision++;
     try {
       const response = await fetch("https://agenda-g10-corretora.artisticpretzel16.chatgpt.site/api/cadastrar-tarefa", {
         method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({record})
@@ -512,7 +685,15 @@ form.onsubmit = async (event) => {
   notice("Item salvo na agenda.");
 };
 $("remove").onclick = async () => {
-  if (!confirm("Excluir este item da agenda?")) return;
+  $("deleteConfirm").hidden = false;
+  $("keepTask").focus();
+};
+$("keepTask").onclick = () => {
+  $("deleteConfirm").hidden = true;
+  $("remove").focus();
+};
+$("confirmDelete").onclick = async () => {
+  if (!canEdit || !editing) return;
   if (!await change("/" + editing,"DELETE")) return;
   $("editor").close();
   render();
@@ -553,6 +734,9 @@ $("export").onclick = () => {
     const description = [types[item.type][0],item.status,item.owner,item.notes,item.link].filter(Boolean).join("\n");
     lines.push("BEGIN:VEVENT","UID:" + item.id + "@agenda-g10","DTSTAMP:" + stamp,
       timed ? "DTSTART:" + timed : "DTSTART;VALUE=DATE:" + day,
+      ...(item.endDate && (!timed || item.endDate > item.date) ? [timed
+        ? "DTEND:" + new Date(item.endDate + "T" + item.time + ":00-03:00").toISOString().replace(/[-:]/g,"").replace(/\.\d+/,"")
+        : "DTEND;VALUE=DATE:" + shift(item.endDate,1).replace(/-/g,"")] : []),
       "SUMMARY:" + escapeCalendar(item.title),"DESCRIPTION:" + escapeCalendar(description),"END:VEVENT");
   }
   lines.push("END:VCALENDAR","");
@@ -586,19 +770,20 @@ if ("IntersectionObserver" in window) {
   }
 }
 (async () => {
-  try { ({canEdit} = await api("/session")); } catch { return; }
-  $("new").hidden = !canEdit;
-  const signIn = $("signIn");
-  if (signIn) signIn.hidden = canEdit;
+  try { await updateSession(); } catch { return; }
   render();
-  const taskDate = new URLSearchParams(location.search).get("nova-tarefa");
-  if (!canEdit) {
-    if (signIn && taskDate && location.hostname.endsWith(".chatgpt.site")) {
-      signIn.href = "/signin-with-chatgpt?return_to=" + encodeURIComponent("/?nova-tarefa=" + encodeURIComponent(taskDate));
-    }
-    return;
+  const params = new URLSearchParams(location.search);
+  const taskDate = params.get("nova-tarefa");
+  const taskId = params.get("item");
+  if (taskId) {
+    try {
+      items = await api("");
+      const item = items.find(record => record.id === taskId);
+      if (item) { week = monday(item.date); render(); open(item.date,item); }
+      else notice("Item não encontrado.");
+    } catch { notice("Não foi possível abrir o item."); }
   }
-  if (taskDate && /^\d{4}-\d{2}-\d{2}$/.test(taskDate)) {
+  if (!taskId && taskDate && /^\d{4}-\d{2}-\d{2}$/.test(taskDate)) {
     const day = new Date(taskDate + "T12:00:00Z");
     if (Number.isFinite(+day) && day.toISOString().slice(0,10) === taskDate) {
       week = monday(taskDate);
@@ -606,6 +791,7 @@ if ("IntersectionObserver" in window) {
       open(taskDate,null,"tarefa");
     }
   }
+  if (!canEdit) return;
   const local = readLocal();
   if (!Array.isArray(local) || !local.length) return;
   try {
