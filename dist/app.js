@@ -2,7 +2,7 @@ const $ = (id) => document.getElementById(id);
 const types = {
   tarefa: ["Tarefa", "#1964ad", "#eaf3fd", "#154f86"],
   evento: ["Evento", "#7839a6", "#f2e6fc", "#552078"],
-  importante: ["Importante", "#ef233c", "#ffe1e6", "#a20d22"],
+  importante: ["Importante", "#800010", "#d50000", "#ffffff"],
   linkedin: ["LinkedIn", "#217443", "#e4f5e9", "#16552e"],
   instagram: ["Instagram", "#bb3674", "#fce8f2", "#8a2051"],
   tiktok: ["TikTok", "#111111", "#222222", "#ffffff"]
