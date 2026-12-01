@@ -69,12 +69,7 @@ let items = [];
 let busy = false;
 let dragged = null;
 let revision = 0;
-let codeEnabled = false;
-let requestedItem;
-let unlocking = false;
 const taskEnd = (item) => item.endDate || item.date;
-let canEdit = false;
-const publicAgenda = location.origin === "https://agenda-g10.vercel.app";
 async function api(path, method = "GET", data) {
   const response = await fetch("/api/items" + path, {
     method, cache:"no-store",
@@ -84,43 +79,6 @@ async function api(path, method = "GET", data) {
   if (!response.ok) throw new Error(result.error || "Não foi possível acessar a agenda.");
   return result;
 }
-async function updateSession() {
-  ({canEdit,codeEnabled} = await api("/session"));
-}
-$("unlockEditor").onclick = async () => {
-  const input = $("editorCode");
-  const code = input.value.trim();
-  if (!code || unlocking) return;
-  const errorLabel = $("editorError");
-  const target = requestedItem;
-  const submit = $("unlockEditor");
-  unlocking = true;
-  submit.disabled = true;
-  errorLabel.hidden = true;
-  try {
-    await api("/session","POST",{code});
-    await updateSession();
-    if (!canEdit) throw new Error("Não foi possível iniciar a sessão de edição.");
-    await refresh();
-    if ($("editor").open && target === requestedItem) {
-      const item = items.find(record => record.id === target.id);
-      if (target.id && !item) { $("editor").close(); notice("Tarefa não encontrada."); }
-      else open(target.date,item,target.type);
-    }
-  } catch (error) {
-    errorLabel.textContent = error.message;
-    errorLabel.hidden = false;
-  } finally {
-    input.value = "";
-    unlocking = false;
-    submit.disabled = false;
-  }
-};
-$("editorCode").onkeydown = (event) => {
-  if (event.key !== "Enter") return;
-  event.preventDefault();
-  $("unlockEditor").click();
-};
 async function refresh() {
   if (busy || dragged) return;
   const before = revision;
@@ -185,7 +143,7 @@ function renderCompleted(completed) {
     const restore = button("Reabrir", "", () => setCompleted(item.id,false));
     row.append(details);
     row.append(edit);
-    if (canEdit) row.append(restore);
+    row.append(restore);
     archive.append(row);
   }
 }
@@ -246,16 +204,14 @@ function render() {
     const head = node("div","day-head");
     head.append(node("h3","",name), node("span","",Number(date.slice(-2))));
     const container = node("div","items");
-    if (canEdit) {
-      day.dataset.date = date;
-    }
+    day.dataset.date = date;
     const entries = visible.filter(item => item.date <= date && taskEnd(item) >= date)
       .sort((a,b) => (a.time || "00:00").localeCompare(b.time || "00:00"));
     for (const item of entries) {
       const [label,accent,tint,ink] = types[item.type];
       const card = button("", "card", () => open(item.date,item));
       card.classList.toggle("card-dark",item.type === "tiktok");
-      if (canEdit) enablePointerMove(card,card,item,date);
+      enablePointerMove(card,card,item,date);
       for (const [k,v] of Object.entries({accent,tint,ink})) card.style.setProperty("--"+k,v);
       card.append(node("small","kind",[date === item.date ? item.time : "",label].filter(Boolean).join(" · ")),
         node("strong","",item.title),node("small","card-status",item.status));
@@ -268,12 +224,10 @@ function render() {
       complete.setAttribute("aria-label","Concluir " + item.title);
       complete.title = "Marcar como concluída";
       entry.append(card);
-      if (canEdit) {
-        const handle = node("span","touch-move","⠿");
-        handle.setAttribute("aria-hidden","true");
-        enablePointerMove(handle,card,item,date,true);
-        entry.append(handle,complete);
-      }
+      const handle = node("span","touch-move","⠿");
+      handle.setAttribute("aria-hidden","true");
+      enablePointerMove(handle,card,item,date,true);
+      entry.append(handle,complete);
       container.append(entry);
     }
     if (!entries.length) container.append(node("div","empty",query || status || filter !== "all" ? "Sem resultados" : "Sem itens"));
@@ -566,17 +520,6 @@ function syncType() {
   }
 }
 function open(date, item, type) {
-  requestedItem = {date,id:item?.id,type};
-  const locked = !canEdit && (item || !publicAgenda);
-  $("editAccess").hidden = !locked;
-  $("codeAccess").hidden = !codeEnabled;
-  $("editAccessMessage").textContent = codeEnabled
-    ? "Use seu código para salvar ou excluir tarefas."
-    : "Esta sessão tem acesso de leitura.";
-  $("editorError").hidden = true;
-  $("editorFields").disabled = Boolean(locked);
-  $("saveTask").disabled = Boolean(locked);
-  for (const id of ["remove","duplicate","complete"]) $(id).disabled = Boolean(locked);
   $("deleteConfirm").hidden = true;
   editing = item?.id || null;
   field("status").querySelector('option[value="Concluído"]')?.remove();
@@ -597,7 +540,7 @@ function open(date, item, type) {
   $("complete").onclick = () => setCompleted(item.id,!archived);
   syncType();
   if (!$("editor").open) $("editor").showModal();
-  (locked ? $(codeEnabled ? "editorCode" : "close") : field("title")).focus();
+  field("title").focus();
 }
 for (const [id,[label]] of Object.entries(types)) field("type").append(new Option(label,id));
 field("type").onchange = syncType;
@@ -648,7 +591,6 @@ $("exportViews").onclick = () => {
 };
 form.onsubmit = async (event) => {
   event.preventDefault();
-  if (!canEdit && (editing || !publicAgenda)) return;
   const data = Object.fromEntries(new FormData(form));
   data.title = data.title.trim();
   if (!data.title) { notice("Informe um título."); field("title").focus(); return; }
@@ -656,26 +598,7 @@ form.onsubmit = async (event) => {
   const current = items;
   const previous = current.find(item => item.id === id);
   const record = { ...previous, id, ...data };
-  if (publicAgenda && !editing) {
-    if (busy) return;
-    busy = true;
-    revision++;
-    try {
-      const response = await fetch("https://agenda-g10-corretora.artisticpretzel16.chatgpt.site/api/cadastrar-tarefa", {
-        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({record})
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || "Não foi possível cadastrar.");
-      }
-      items = [...items.filter(item => item.id !== result.id),result];
-    } catch (error) {
-      notice(error.message);
-      return;
-    } finally {
-      busy = false;
-    }
-  } else if (!await change("/" + id,"PUT",record)) return;
+  if (!await change("/" + id,"PUT",record)) return;
   week = monday(data.date);
   if (filter !== "all") filter = data.type;
   $("search").value = "";
@@ -693,7 +616,7 @@ $("keepTask").onclick = () => {
   $("remove").focus();
 };
 $("confirmDelete").onclick = async () => {
-  if (!canEdit || !editing) return;
+  if (!editing) return;
   if (!await change("/" + editing,"DELETE")) return;
   $("editor").close();
   render();
@@ -770,7 +693,6 @@ if ("IntersectionObserver" in window) {
   }
 }
 (async () => {
-  try { await updateSession(); } catch { return; }
   render();
   const params = new URLSearchParams(location.search);
   const taskDate = params.get("nova-tarefa");
@@ -791,7 +713,6 @@ if ("IntersectionObserver" in window) {
       open(taskDate,null,"tarefa");
     }
   }
-  if (!canEdit) return;
   const local = readLocal();
   if (!Array.isArray(local) || !local.length) return;
   try {
