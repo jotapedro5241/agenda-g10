@@ -304,8 +304,8 @@ footer{grid-column:1/-1;padding:6px 4px 0;color:#66726c}
 #detailsFields dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 
 .touch-move{display:none}
-@media (any-pointer:coarse){
-  .touch-move{position:absolute;right:5px;bottom:5px;display:grid;place-items:center;min-width:28px;min-height:28px;touch-action:none;user-select:none;color:#174773;background:#e9f2fb;border-radius:6px}
+@media (max-width:760px),(any-pointer:coarse){
+  .touch-move{position:absolute;right:5px;bottom:5px;display:grid;place-items:center;width:38px;height:38px;min-width:38px;min-height:38px;padding:0;touch-action:none;user-select:none;color:#174773;background:#e9f2fb;border:1px solid #c3d8ee;border-radius:9px;font-size:1.2rem;line-height:1;z-index:1}
 }
 
 #editor{width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #dbe5ee;border-radius:20px;background:#fff;color:#17243a;box-shadow:0 22px 65px #17243a3d}

@@ -243,8 +243,10 @@ function render() {
       complete.setAttribute("aria-label","Concluir " + item.title);
       complete.title = "Marcar como concluída";
       entry.append(card);
-      const handle = node("span","touch-move","⠿");
-      handle.setAttribute("aria-hidden","true");
+      const handle = node("button","touch-move","⠿");
+      handle.type = "button";
+      handle.setAttribute("aria-label","Arrastar " + item.title + " para outro dia");
+      handle.title = "Segure e arraste para mudar de dia";
       enablePointerMove(handle,card,item,date,true);
       entry.append(handle,complete);
       container.append(entry);
